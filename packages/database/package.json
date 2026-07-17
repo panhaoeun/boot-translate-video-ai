@@ -1,0 +1,23 @@
+{
+  "name": "@voxstudio/database",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "generate": "dotenv -e ../../.env -- prisma generate --generator client",
+    "generate:py": "dotenv -e ../../.env -- bash -c 'cd ../../apps/api && . .venv/bin/activate && prisma generate --schema=../../packages/database/prisma/schema.prisma --generator pyclient'",
+    "migrate": "dotenv -e ../../.env -- prisma migrate dev --skip-generate && npm run generate",
+    "migrate:deploy": "dotenv -e ../../.env -- prisma migrate deploy --skip-generate && npm run generate",
+    "seed": "dotenv -e ../../.env -- tsx prisma/seed.ts",
+    "studio": "dotenv -e ../../.env -- prisma studio"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "dotenv-cli": "^8.0.0",
+    "prisma": "5.17.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  },
+  "dependencies": {
+    "@prisma/client": "5.17.0"
+  }
+}

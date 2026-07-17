@@ -1,0 +1,95 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: voxstudio-postgres
+    environment:
+      POSTGRES_USER: voxstudio
+      POSTGRES_PASSWORD: voxstudio
+      POSTGRES_DB: voxstudio
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U voxstudio -d voxstudio"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: voxstudio-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  mailhog:
+    image: mailhog/mailhog:latest
+    container_name: voxstudio-mailhog
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+    profiles:
+      - mail
+
+  api:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.api
+    container_name: voxstudio-api
+    env_file:
+      - ../../.env
+    environment:
+      DATABASE_URL: postgresql://voxstudio:voxstudio@postgres:5432/voxstudio?schema=public
+      REDIS_URL: redis://redis:6379
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    profiles:
+      - app
+
+  web:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.web
+    container_name: voxstudio-web
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:8000
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api
+    profiles:
+      - app
+
+  workers:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.workers
+    container_name: voxstudio-workers
+    env_file:
+      - ../../.env
+    environment:
+      DATABASE_URL: postgresql://voxstudio:voxstudio@postgres:5432/voxstudio?schema=public
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    profiles:
+      - app
+
+volumes:
+  postgres_data:
+  redis_data:

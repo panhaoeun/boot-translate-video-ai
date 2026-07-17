@@ -1,0 +1,27 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: voxstudio-workers
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: voxstudio-workers
+  template:
+    metadata:
+      labels:
+        app: voxstudio-workers
+    spec:
+      containers:
+        - name: workers
+          image: voxstudio/workers:latest
+          envFrom:
+            - secretRef:
+                name: voxstudio-secrets
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "1Gi"
+            limits:
+              cpu: "2"
+              memory: "4Gi"

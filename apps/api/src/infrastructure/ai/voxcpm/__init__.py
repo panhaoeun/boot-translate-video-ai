@@ -1,0 +1,1 @@
+"""VoxCPM ONNX inference integration."""

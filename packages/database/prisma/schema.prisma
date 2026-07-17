@@ -1,0 +1,471 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+generator pyclient {
+  provider             = "prisma-client-py"
+  interface            = "asyncio"
+  recursive_type_depth = 5
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum WorkspaceRole {
+  OWNER
+  ADMIN
+  EDITOR
+  VIEWER
+}
+
+enum ProjectRole {
+  OWNER
+  EDITOR
+  VIEWER
+}
+
+enum VideoStatus {
+  UPLOADING
+  PROCESSING
+  READY
+  FAILED
+}
+
+enum AssetType {
+  ORIGINAL
+  PROXY
+  RENDERED
+  AUDIO
+  SUBTITLE
+  THUMBNAIL
+  WAVEFORM
+  TRANSCRIPT
+  METADATA
+}
+
+enum JobStatus {
+  QUEUED
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum JobType {
+  UPLOAD
+  DOWNLOAD
+  METADATA
+  THUMBNAIL
+  PROXY
+  SPEECH_EXTRACT
+  SPEECH
+  TRANSLATION
+  VOICE
+  SUBTITLE
+  RENDER
+  PUBLISHING
+  NOTIFICATION
+  CLEANUP
+}
+
+enum TranslationStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum SubtitleFormat {
+  SRT
+  VTT
+  ASS
+}
+
+enum VoiceType {
+  CLONED
+  DESIGNED
+  PRESET
+}
+
+enum CreditTransactionType {
+  PURCHASE
+  USAGE
+  REFUND
+  BONUS
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  name         String?
+  avatarUrl    String?  @map("avatar_url")
+  role         UserRole @default(USER)
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  sessions          Session[]
+  teamMembers       TeamMember[]
+  projectMembers    ProjectMember[]
+  ownedOrganizations Organization[] @relation("OrgOwner")
+  auditLogs         AuditLog[]
+  apiKeys           ApiKey[]
+  creditLedger      CreditLedger[]
+
+  @@map("users")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  userId       String   @map("user_id")
+  refreshToken String   @unique @map("refresh_token")
+  userAgent    String?  @map("user_agent")
+  ipAddress    String?  @map("ip_address")
+  expiresAt    DateTime @map("expires_at")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model Organization {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  ownerId   String   @map("owner_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  owner      User        @relation("OrgOwner", fields: [ownerId], references: [id])
+  teams      Team[]
+  workspaces Workspace[]
+
+  @@index([ownerId])
+  @@map("organizations")
+}
+
+model Team {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  name           String
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  members      TeamMember[]
+
+  @@index([organizationId])
+  @@map("teams")
+}
+
+model TeamMember {
+  id     String        @id @default(cuid())
+  teamId String        @map("team_id")
+  userId String        @map("user_id")
+  role   WorkspaceRole @default(VIEWER)
+
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([teamId, userId])
+  @@index([userId])
+  @@map("team_members")
+}
+
+model Workspace {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  name           String
+  slug           String
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  projects     Project[]
+
+  @@unique([organizationId, slug])
+  @@index([organizationId])
+  @@map("workspaces")
+}
+
+model Project {
+  id          String   @id @default(cuid())
+  workspaceId String   @map("workspace_id")
+  name        String
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  workspace    Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  members      ProjectMember[]
+  videos       Video[]
+  translations Translation[]
+  timelines    Timeline[]
+  jobs         Job[]
+
+  @@index([workspaceId])
+  @@map("projects")
+}
+
+model ProjectMember {
+  id        String      @id @default(cuid())
+  projectId String      @map("project_id")
+  userId    String      @map("user_id")
+  role      ProjectRole @default(EDITOR)
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([userId])
+  @@map("project_members")
+}
+
+model Video {
+  id           String      @id @default(cuid())
+  projectId    String      @map("project_id")
+  title        String
+  status       VideoStatus @default(UPLOADING)
+  duration     Float?
+  width        Int?
+  height       Int?
+  codec        String?
+  fps          Float?
+  fileSize     BigInt?     @map("file_size")
+  sourceUrl    String?     @map("source_url")
+  sourcePlatform String?   @map("source_platform")
+  metadata     Json?
+  createdAt    DateTime    @default(now()) @map("created_at")
+  updatedAt    DateTime    @updatedAt @map("updated_at")
+
+  project      Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  assets       Asset[]
+  translations Translation[]
+  subtitles    Subtitle[]
+  jobs         Job[]
+
+  @@index([projectId])
+  @@index([status])
+  @@map("videos")
+}
+
+model Asset {
+  id        String    @id @default(cuid())
+  videoId   String?   @map("video_id")
+  projectId String?   @map("project_id")
+  type      AssetType
+  key       String
+  bucket    String
+  mimeType  String    @map("mime_type")
+  fileSize  BigInt?   @map("file_size")
+  version   Int       @default(1)
+  metadata  Json?
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  video Video? @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@index([videoId])
+  @@index([projectId])
+  @@index([type])
+  @@map("assets")
+}
+
+model Job {
+  id          String    @id @default(cuid())
+  projectId   String    @map("project_id")
+  videoId     String?   @map("video_id")
+  type        JobType
+  status      JobStatus @default(QUEUED)
+  progress    Int       @default(0)
+  input       Json?
+  output      Json?
+  error       String?
+  bullJobId   String?   @map("bull_job_id")
+  startedAt   DateTime? @map("started_at")
+  completedAt DateTime? @map("completed_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  video   Video?  @relation(fields: [videoId], references: [id], onDelete: SetNull)
+
+  @@index([projectId])
+  @@index([videoId])
+  @@index([status])
+  @@index([type])
+  @@map("jobs")
+}
+
+model Translation {
+  id           String            @id @default(cuid())
+  projectId    String            @map("project_id")
+  videoId      String            @map("video_id")
+  sourceLang   String            @map("source_lang")
+  targetLang   String            @map("target_lang")
+  voiceId      String?           @map("voice_id")
+  status       TranslationStatus @default(PENDING)
+  transcript   Json?
+  translatedText Json?           @map("translated_text")
+  createdAt    DateTime          @default(now()) @map("created_at")
+  updatedAt    DateTime          @updatedAt @map("updated_at")
+
+  project  Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  video    Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  voice    Voice?   @relation(fields: [voiceId], references: [id], onDelete: SetNull)
+  subtitles Subtitle[]
+
+  @@index([projectId])
+  @@index([videoId])
+  @@index([status])
+  @@map("translations")
+}
+
+model Subtitle {
+  id            String         @id @default(cuid())
+  videoId       String         @map("video_id")
+  translationId String?        @map("translation_id")
+  format        SubtitleFormat @default(SRT)
+  content       String         @db.Text
+  segments      Json?
+  style         Json?
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+
+  video       Video        @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  translation Translation? @relation(fields: [translationId], references: [id], onDelete: SetNull)
+
+  @@index([videoId])
+  @@map("subtitles")
+}
+
+model Voice {
+  id          String    @id @default(cuid())
+  name        String
+  description String?
+  type        VoiceType @default(PRESET)
+  prompt      String?
+  sampleKey   String?   @map("sample_key")
+  language    String?
+  metadata    Json?
+  isPublic    Boolean   @default(false) @map("is_public")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  translations Translation[]
+
+  @@map("voices")
+}
+
+model Timeline {
+  id        String   @id @default(cuid())
+  projectId String   @map("project_id")
+  version   Int      @default(1)
+  data      Json
+  createdAt DateTime @default(now()) @map("created_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@map("timelines")
+}
+
+model Export {
+  id        String   @id @default(cuid())
+  projectId String   @map("project_id")
+  format    String
+  assetKey  String   @map("asset_key")
+  metadata  Json?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([projectId])
+  @@map("exports")
+}
+
+model CreditLedger {
+  id          String                @id @default(cuid())
+  userId      String                @map("user_id")
+  amount      Int
+  type        CreditTransactionType
+  description String?
+  referenceId String?               @map("reference_id")
+  createdAt   DateTime              @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("credit_ledger")
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?  @map("user_id")
+  action     String
+  resource   String
+  resourceId String?  @map("resource_id")
+  metadata   Json?
+  ipAddress  String?  @map("ip_address")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([resource, resourceId])
+  @@map("audit_logs")
+}
+
+model ApiKey {
+  id         String    @id @default(cuid())
+  userId     String    @map("user_id")
+  name       String
+  keyHash    String    @unique @map("key_hash")
+  prefix     String
+  lastUsedAt DateTime? @map("last_used_at")
+  expiresAt  DateTime? @map("expires_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("api_keys")
+}
+
+model Webhook {
+  id        String   @id @default(cuid())
+  url       String
+  secret    String
+  events    String[]
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("webhooks")
+}
+
+model UploadSession {
+  id          String   @id @default(cuid())
+  projectId   String   @map("project_id")
+  videoId     String   @map("video_id")
+  fileName    String   @map("file_name")
+  fileSize    BigInt   @map("file_size")
+  mimeType    String   @map("mime_type")
+  chunkSize   Int      @map("chunk_size")
+  totalChunks Int      @map("total_chunks")
+  uploadedChunks Int[] @map("uploaded_chunks")
+  storageKey  String   @map("storage_key")
+  expiresAt   DateTime @map("expires_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([projectId])
+  @@index([videoId])
+  @@map("upload_sessions")
+}

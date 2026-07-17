@@ -1,0 +1,19 @@
+FROM node:22-alpine
+
+WORKDIR /app
+
+RUN apk add --no-cache ffmpeg
+
+COPY package.json turbo.json ./
+COPY apps/workers/package.json apps/workers/
+COPY packages/database/package.json packages/database/
+COPY packages/database/prisma packages/database/prisma
+
+RUN npm install --workspace=@voxstudio/workers
+RUN npx prisma generate --schema=packages/database/prisma/schema.prisma
+
+COPY apps/workers apps/workers
+
+WORKDIR /app/apps/workers
+
+CMD ["npm", "run", "dev"]
