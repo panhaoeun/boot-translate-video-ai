@@ -21,6 +21,9 @@ from src.presentation.routers import (
     assistant,
     auth,
     billing,
+    dubbing,
+    exports,
+    face_analysis,
     health,
     organizations,
     projects,
@@ -90,11 +93,14 @@ def create_app() -> FastAPI:
     app.include_router(uploads.router, prefix="/api/v1")
     app.include_router(videos.router, prefix="/api/v1")
     app.include_router(translations.router, prefix="/api/v1")
+    app.include_router(dubbing.router, prefix="/api/v1")
+    app.include_router(exports.router, prefix="/api/v1")
     app.include_router(subtitles.router, prefix="/api/v1")
     app.include_router(voices.router, prefix="/api/v1")
     app.include_router(voxcpm.router, prefix="/api/v1")
     app.include_router(timelines.router, prefix="/api/v1")
     app.include_router(assistant.router, prefix="/api/v1")
+    app.include_router(face_analysis.router, prefix="/api/v1")
     app.include_router(billing.router, prefix="/api/v1")
     app.include_router(analytics.router, prefix="/api/v1")
     app.include_router(admin.router, prefix="/api/v1")

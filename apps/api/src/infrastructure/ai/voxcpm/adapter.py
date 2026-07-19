@@ -42,6 +42,8 @@ class VoxCPMPort(Protocol):
         *,
         reference_audio: bytes | None = None,
         reference_text: str | None = None,
+        emotion: str | None = None,
+        voice_prompt: str | None = None,
     ) -> AudioResult: ...
 
     async def voice_transfer(
@@ -54,7 +56,11 @@ class VoxCPMPort(Protocol):
 
 
 class VoxCPMStubAdapter:
-    """Deterministic stub for development and testing."""
+    """Deterministic stub for development and testing.
+
+    Generates audible persona-colored tones so voice preview is not silent
+    when real VoxCPM models are unavailable.
+    """
 
     async def text_to_speech(
         self,
@@ -64,11 +70,18 @@ class VoxCPMStubAdapter:
         *,
         reference_audio: bytes | None = None,
         reference_text: str | None = None,
+        emotion: str | None = None,
+        voice_prompt: str | None = None,
     ) -> AudioResult:
-        await asyncio.sleep(0.3)
-        duration = max(1.0, len(text) * 0.05)
+        await asyncio.sleep(0.2)
+        clean = text
+        resolved_emotion = emotion or "expressive"
+        if text.startswith("(") and ")" in text[:40]:
+            resolved_emotion = text[1 : text.index(")")].strip().lower() or resolved_emotion
+            clean = text[text.index(")") + 1 :].strip() or text
+        duration = max(1.2, min(8.0, len(clean) * 0.055))
         return AudioResult(
-            data=_generate_silent_wav(duration),
+            data=_generate_persona_wav(clean, voice_id, resolved_emotion, duration),
             mime_type="audio/wav",
             duration=duration,
         )
@@ -76,10 +89,10 @@ class VoxCPMStubAdapter:
     async def voice_transfer(
         self, text: str, reference_audio: bytes, lang: str, style: str | None = None
     ) -> AudioResult:
-        await asyncio.sleep(0.5)
-        duration = max(1.0, len(text) * 0.05)
+        await asyncio.sleep(0.3)
+        duration = max(1.2, min(8.0, len(text) * 0.055))
         return AudioResult(
-            data=_generate_silent_wav(duration),
+            data=_generate_persona_wav(text, "stub", style or "expressive", duration),
             mime_type="audio/wav",
             duration=duration,
         )
@@ -97,7 +110,12 @@ class VoxCPMStubAdapter:
         )
 
     async def get_status(self) -> dict:
-        return {"adapter": "stub", "ready": True, "active_device": "cpu"}
+        return {
+            "adapter": "stub",
+            "ready": True,
+            "active_device": "cpu",
+            "message": "Stub adapter — preview plays persona tones until VoxCPM models are installed",
+        }
 
 
 class VoxCPMOnnxAdapter:
@@ -128,9 +146,12 @@ class VoxCPMOnnxAdapter:
         *,
         reference_audio: bytes | None = None,
         reference_text: str | None = None,
+        emotion: str | None = None,
+        voice_prompt: str | None = None,
     ) -> AudioResult:
         ref = reference_audio or self._reference_cache.get(voice_id)
-        return await self._synthesize(text, ref, reference_text or text[:120])
+        styled = f"({emotion}){text}" if emotion else text
+        return await self._synthesize(styled, ref, reference_text or text[:120])
 
     async def voice_transfer(
         self, text: str, reference_audio: bytes, lang: str, style: str | None = None
@@ -209,7 +230,7 @@ class VoxCPMOnnxAdapter:
 
 
 class VoxCPMRemoteAdapter:
-    """HTTP client for standalone apps/ai-voxcpm service."""
+    """HTTP client for standalone apps/ai-voxcpm (official VoxCPM2 PyTorch)."""
 
     def __init__(self, service_url: str) -> None:
         self.service_url = service_url.rstrip("/")
@@ -222,11 +243,40 @@ class VoxCPMRemoteAdapter:
         *,
         reference_audio: bytes | None = None,
         reference_text: str | None = None,
+        emotion: str | None = None,
+        voice_prompt: str | None = None,
     ) -> AudioResult:
-        async with httpx.AsyncClient(timeout=120.0) as client:
+        clean = text
+        resolved_emotion = emotion
+        if text.startswith("(") and ")" in text[:64]:
+            tag = text[1 : text.index(")")].strip()
+            # Short emotion tags only — long Voice Design controls stay in text.
+            if len(tag.split()) <= 3:
+                resolved_emotion = resolved_emotion or tag.lower()
+                clean = text[text.index(")") + 1 :].strip() or text
+
+        # Prefer Voice Design path; cloning only when a sample is provided.
+        if reference_audio:
+            return await self.voice_transfer(
+                clean,
+                reference_audio,
+                lang,
+                style=voice_prompt or resolved_emotion,
+            )
+
+        async with httpx.AsyncClient(timeout=600.0) as client:
             response = await client.post(
                 f"{self.service_url}/v1/tts",
-                json={"text": text, "voice_id": voice_id, "lang": lang},
+                json={
+                    "text": clean,
+                    "voice_id": voice_id,
+                    "lang": lang,
+                    "emotion": resolved_emotion,
+                    "voice_prompt": voice_prompt,
+                    "cfg_value": 2.0,
+                    "inference_timesteps": 10,
+                    "seed": 42,
+                },
             )
             response.raise_for_status()
             payload = response.json()
@@ -234,6 +284,7 @@ class VoxCPMRemoteAdapter:
                 data=bytes.fromhex(payload["audio_hex"]),
                 mime_type="audio/wav",
                 duration=payload.get("duration", 1.0),
+                sample_rate=int(payload.get("sample_rate") or 48000),
             )
 
     async def voice_transfer(
@@ -241,7 +292,7 @@ class VoxCPMRemoteAdapter:
     ) -> AudioResult:
         import base64
 
-        async with httpx.AsyncClient(timeout=120.0) as client:
+        async with httpx.AsyncClient(timeout=600.0) as client:
             response = await client.post(
                 f"{self.service_url}/v1/voice-transfer",
                 json={
@@ -257,13 +308,14 @@ class VoxCPMRemoteAdapter:
                 data=bytes.fromhex(payload["audio_hex"]),
                 mime_type="audio/wav",
                 duration=payload.get("duration", 1.0),
+                sample_rate=int(payload.get("sample_rate") or 48000),
             )
 
     async def clone_voice(self, sample: bytes, name: str) -> VoiceProfile:
         raise NotImplementedError("Remote clone not implemented")
 
     async def voice_design(self, prompt: str) -> VoiceProfile:
-        raise NotImplementedError("Remote design not implemented")
+        return VoiceProfile(id=str(uuid4()), name=prompt[:50], description=prompt)
 
     async def get_status(self) -> dict:
         async with httpx.AsyncClient(timeout=10.0) as client:
@@ -280,6 +332,78 @@ def _generate_silent_wav(duration: float, sample_rate: int = 48000) -> bytes:
         wf.setsampwidth(2)
         wf.setframerate(sample_rate)
         wf.writeframes(struct.pack("<" + "h" * num_samples, *([0] * num_samples)))
+    return buffer.getvalue()
+
+
+def _persona_pitch(voice_id: str) -> float:
+    vid = (voice_id or "").lower()
+    if "children" in vid or "child" in vid or "kid" in vid:
+        return 330.0
+    if "girl" in vid or "female" in vid or "woman" in vid:
+        return 240.0
+    if "boy" in vid or "male" in vid or "man" in vid:
+        return 130.0
+    return 180.0
+
+
+def _emotion_mods(emotion: str) -> tuple[float, float, float]:
+    """Return (vibrato_hz, brightness, energy)."""
+    e = (emotion or "expressive").lower()
+    table = {
+        "expressive": (5.5, 1.35, 0.85),
+        "warm": (3.2, 0.95, 0.7),
+        "energetic": (7.5, 1.55, 0.95),
+        "calm": (2.0, 0.8, 0.55),
+        "playful": (6.5, 1.45, 0.9),
+    }
+    return table.get(e, table["expressive"])
+
+
+def _generate_persona_wav(
+    text: str,
+    voice_id: str,
+    emotion: str,
+    duration: float,
+    sample_rate: int = 24000,
+) -> bytes:
+    """Audible formant-ish stub so preview is not silent without real TTS models."""
+    import math
+
+    base = _persona_pitch(voice_id)
+    vibrato_hz, brightness, energy = _emotion_mods(emotion)
+    words = [w for w in (text or "hello").split() if w] or ["hello"]
+    num_samples = max(1, int(duration * sample_rate))
+    samples: list[int] = []
+
+    for i in range(num_samples):
+        t = i / sample_rate
+        # Syllable pulse from word cadence.
+        word_idx = min(len(words) - 1, int((t / duration) * len(words)))
+        syllable = 0.55 + 0.45 * abs(math.sin(math.pi * (t * max(2.0, len(words) / duration))))
+        # Soft vibrato + rising/falling contour per word.
+        contour = 1.0 + 0.04 * math.sin(2 * math.pi * (word_idx + 1) * t / max(duration, 0.1))
+        vib = 1.0 + 0.015 * math.sin(2 * math.pi * vibrato_hz * t)
+        freq = base * contour * vib
+
+        # Additive harmonics (voice-like buzz, not a flat beep).
+        signal = math.sin(2 * math.pi * freq * t)
+        signal += brightness * 0.45 * math.sin(2 * math.pi * freq * 2 * t)
+        signal += brightness * 0.22 * math.sin(2 * math.pi * freq * 3 * t)
+        signal += 0.08 * math.sin(2 * math.pi * freq * 4.2 * t)
+
+        # Attack/release envelope.
+        fade = min(1.0, t * 8.0, (duration - t) * 6.0)
+        fade = max(0.0, fade)
+        amp = energy * syllable * fade * 0.28
+        sample = int(max(-32767, min(32767, signal * amp * 32767)))
+        samples.append(sample)
+
+    buffer = BytesIO()
+    with wave.open(buffer, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(struct.pack("<" + "h" * len(samples), *samples))
     return buffer.getvalue()
 
 

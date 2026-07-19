@@ -41,7 +41,8 @@ async def _require_project(db: Prisma, project_id: str) -> None:
         raise NotFoundError("Project")
 
 
-@router.get("/projects/{project_id}/timeline", response_model=TimelineResponse)
+@router.get("/projects/{project_id}/timeline", response_model=TimelineResponse, name="get_timeline")
+@router.get("/projects/{project_id}/timelines/latest", response_model=TimelineResponse, include_in_schema=False)
 async def get_timeline(
     project_id: str,
     user: CurrentUser,

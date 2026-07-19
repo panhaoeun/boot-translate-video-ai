@@ -61,7 +61,7 @@ npm run dev --workspace=web
 
 - **Web:** http://localhost:3000
 - **API:** http://localhost:8000/docs
-- **MinIO Console:** http://localhost:9001
+- **Storage:** Cloudinary
 
 ## Architecture
 
@@ -100,7 +100,7 @@ infra/
 | Workers | BullMQ, Node.js, FFmpeg |
 | Database | PostgreSQL 16 |
 | Cache/Queue | Redis 7 |
-| Storage | MinIO (S3-compatible) |
+| Storage | Cloudinary |
 | AI | VoxCPM (stub), Whisper (stub), Translation (stub) |
 
 ## Documentation

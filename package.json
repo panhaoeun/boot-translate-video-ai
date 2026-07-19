@@ -14,8 +14,9 @@
     "typecheck": "turbo run typecheck",
     "db:generate": "dotenv -e .env -- prisma generate --schema=packages/database/prisma/schema.prisma --generator client",
     "db:generate:py": "dotenv -e .env -- bash -c 'cd apps/api && . .venv/bin/activate && prisma generate --schema=../../packages/database/prisma/schema.prisma --generator pyclient'",
-    "db:migrate": "dotenv -e .env -- prisma migrate dev --schema=packages/database/prisma/schema.prisma --skip-generate && npm run db:generate",
-    "db:migrate:deploy": "dotenv -e .env -- prisma migrate deploy --schema=packages/database/prisma/schema.prisma --skip-generate && npm run db:generate",
+    "db:migrate": "dotenv -e .env -- prisma migrate deploy --schema=packages/database/prisma/schema.prisma && npm run db:generate",
+    "db:migrate:dev": "dotenv -e .env -- prisma migrate dev --schema=packages/database/prisma/schema.prisma && npm run db:generate",
+    "db:migrate:deploy": "dotenv -e .env -- prisma migrate deploy --schema=packages/database/prisma/schema.prisma && npm run db:generate",
     "db:seed": "npm run seed --workspace=@voxstudio/database",
     "db:studio": "dotenv -e .env -- prisma studio --schema=packages/database/prisma/schema.prisma"
   },

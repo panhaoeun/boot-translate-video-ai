@@ -33,6 +33,7 @@ export default function RegisterPage() {
       data
     );
     localStorage.setItem("access_token", tokens.access_token);
+    localStorage.setItem("refresh_token", tokens.refresh_token);
     const user = await api.get<{ id: string; email: string; name: string | null; avatar_url: string | null; role: string }>(
       "/api/v1/auth/me"
     );

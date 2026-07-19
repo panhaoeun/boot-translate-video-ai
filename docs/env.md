@@ -34,9 +34,17 @@ Copy `.env.example` to `.env` and configure:
 
 ## Storage (Cloudinary)
 
+Prefer the single URL form (Cloudinary SDK reads this automatically):
+
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `CLOUDINARY_CLOUD_NAME` | — | Cloudinary cloud name |
+| `CLOUDINARY_URL` | — | `cloudinary://<api_key>:<api_secret>@<cloud_name>` |
+
+Or set individual credentials:
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `CLOUDINARY_CLOUD_NAME` | — | Cloudinary cloud name (e.g. `ueplk0q1`) |
 | `CLOUDINARY_API_KEY` | — | Cloudinary API key |
 | `CLOUDINARY_API_SECRET` | — | Cloudinary API secret |
 | `CLOUDINARY_FOLDER` | `voxstudio` | Folder prefix for uploaded assets |
@@ -45,9 +53,19 @@ Copy `.env.example` to `.env` and configure:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `VOXCPM_ADAPTER` | `stub` | `stub` or `local` |
+| `VOXCPM_ADAPTER` | `remote` | `stub` \| `onnx` \| `remote` (recommended) |
+| `VOXCPM_SERVICE_URL` | `http://localhost:8100` | Standalone VoxCPM2 bot |
+| `VOXCPM_LOCAL_DIR` | `./apps/ai-voxcpm/pretrained_models/VoxCPM2` | Local weights path |
+| `VOXCPM_DEVICE` | `auto` | `auto` \| `cpu` \| `mps` \| `cuda` |
 | `WHISPER_ADAPTER` | `stub` | `stub` or `local` |
 | `TRANSLATION_ADAPTER` | `stub` | `stub` or `deepl` |
+
+## Dubbing pipeline
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `DUBBING_USE_DEMUCS` | `false` | Optional stem separation (Phase 1 uses ffmpeg ducking) |
+| `LIPSYNC_ENABLED` | `false` | Phase 2 MuseTalk/Wav2Lip hook |
 
 ## Workers
 

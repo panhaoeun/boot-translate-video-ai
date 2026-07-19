@@ -28,13 +28,14 @@ class Settings(BaseSettings):
     debug: bool = False
 
     database_url: str = "postgresql://voxstudio:voxstudio@localhost:5433/voxstudio?schema=public"
-    redis_url: str = "redis://localhost:6379"
+    redis_url: str = "redis://localhost:6380"
 
     jwt_secret: str = "change-me-in-production"
-    jwt_access_expire_minutes: int = 15
+    jwt_access_expire_minutes: int = 60
     jwt_refresh_expire_days: int = 7
     jwt_algorithm: str = "HS256"
 
+    cloudinary_url: str = ""
     cloudinary_cloud_name: str = ""
     cloudinary_api_key: str = ""
     cloudinary_api_secret: str = ""
@@ -55,6 +56,8 @@ class Settings(BaseSettings):
     voxcpm_cfg_scale: float = 2.0
     whisper_adapter: str = "stub"
     translation_adapter: str = "stub"
+    face_analysis_adapter: str = "stub"
+    face_analysis_enabled: bool = True
 
     worker_concurrency: int = 2
     worker_enqueue_url: str = "http://localhost:8101"

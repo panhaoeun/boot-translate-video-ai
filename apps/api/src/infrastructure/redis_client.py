@@ -38,9 +38,15 @@ async def enqueue_bull_job(queue_name: str, payload: dict[str, Any]) -> str:
     job_id = payload.get("jobId", "")
     url = f"{settings.worker_enqueue_url.rstrip('/')}/enqueue/{queue_name}"
 
-    async with httpx.AsyncClient(timeout=30.0) as client:
-        response = await client.post(url, json=payload)
-        if response.status_code >= 400:
-            detail = response.json().get("detail", response.text) if response.content else response.text
-            raise RuntimeError(f"Failed to enqueue {queue_name} job: {detail}")
-        return job_id
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            response = await client.post(url, json=payload)
+            if response.status_code >= 400:
+                detail = response.json().get("detail", response.text) if response.content else response.text
+                raise RuntimeError(f"Failed to enqueue {queue_name} job: {detail}")
+            return job_id
+    except (httpx.TimeoutException, httpx.ConnectError):
+        raise RuntimeError(
+            f"Worker service at {settings.worker_enqueue_url} is not reachable. "
+            f"Make sure the worker is running (npm run dev from project root)."
+        )

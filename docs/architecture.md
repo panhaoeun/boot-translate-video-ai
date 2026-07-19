@@ -2,17 +2,17 @@
 
 ## System Overview
 
-VoxStudio AI is a monorepo with three application services sharing PostgreSQL, Redis, and MinIO.
+VoxStudio AI is a monorepo with three application services sharing PostgreSQL, Redis, and Cloudinary.
 
 ```mermaid
 flowchart TB
   Web[Nextjs15_Web] --> API[FastAPI]
   API --> PG[(PostgreSQL)]
   API --> Redis[(Redis)]
-  API --> MinIO[(MinIO)]
+  API --> Cloudinary[(Cloudinary)]
   Redis --> Workers[BullMQ_Workers]
   Workers --> PG
-  Workers --> MinIO
+  Workers --> Cloudinary
   Workers --> AI[VoxCPM_Whisper_FFmpeg]
 ```
 
@@ -25,11 +25,13 @@ flowchart TB
 | `projects` | Project CRUD, RBAC |
 | `uploads` | Chunked upload, URL import |
 | `videos` | Video metadata, assets, jobs |
-| `translations` | Translation pipeline orchestration |
+| `translations` | Starts ordered dubbing DAG (SPEECH first) |
+| `dubbing` | Speakers, dialogue segments, regenerate |
+| `exports` | MP4 / subtitle export jobs |
 | `subtitles` | Subtitle CRUD, SRT/VTT/ASS export |
 | `voices` | Voice library, VoxCPM adapter |
 | `timelines` | Timeline JSON with versioning |
-| `assistant` | NL command → workflow dispatch |
+| `assistant` | NL dubbing commands → targeted jobs |
 | `billing` | Credits ledger (Stripe Phase 5) |
 | `admin` | Admin panel, audit logs |
 | `analytics` | Project and dashboard metrics |
@@ -53,13 +55,26 @@ core/          → Config, security, deps, exceptions
 | `proxy` | 720p proxy generation |
 | `speech-extract` | Audio track extraction |
 | `download` | URL import download |
-| `speech` | Whisper ASR |
-| `translation` | Text translation |
-| `voice` | VoxCPM voice transfer |
-| `subtitle` | Subtitle generation |
-| `render` | Final video render |
+| `speech` | ASR + diarization (stub or Whisper) |
+| `speaker-analysis` | Speaker profiles + DialogueSegments |
+| `translation` | Per-segment text translation |
+| `voice-segment` | VoxCPM2 TTS / voice transfer per segment |
+| `voice` | Alias → voice-segment |
+| `subtitle` | Subtitle generation + timeline sync |
+| `audio-mix` | Duck original BGM under new dialogue |
+| `lip-sync` | Phase 2 hook (no-op when `LIPSYNC_ENABLED=false`) |
+| `render` | Mux dubbed audio into MP4 |
+| `export` | On-demand export job |
 | `notification` | User notifications |
 | `cleanup` | Temp file cleanup |
+
+### Ordered dubbing pipeline
+
+```
+SPEECH → SPEAKER_ANALYSIS → TRANSLATION → VOICE_SEGMENT → SUBTITLE → AUDIO_MIX → RENDER
+```
+
+Each worker enqueues the next step on success (`apps/workers/src/lib/pipeline.ts`). Single-segment regenerate sets `skipChain: true`.
 
 ## AI Adapter Pattern
 

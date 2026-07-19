@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard,
   FolderOpen,
@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { Logo } from "@/components/brand/logo";
 import { cn } from "@/lib/utils";
+import { api } from "@/lib/api";
 import { useAuthStore } from "@/stores/auth-store";
 
 const navItems = [
@@ -26,7 +27,7 @@ const navItems = [
   { href: "/translation", label: "Translation", icon: Languages },
   { href: "/voices", label: "Voice Library", icon: Mic },
   { href: "/subtitles", label: "Subtitles", icon: Subtitles },
-  { href: "/editor", label: "Timeline Editor", icon: Film },
+  { href: "/editor", label: "Timeline Editor & Dubbing Studio", icon: Film },
   { href: "/analytics", label: "Analytics", icon: BarChart3 },
   { href: "/billing", label: "Billing", icon: CreditCard },
   { href: "/settings", label: "Settings", icon: Settings },
@@ -34,7 +35,23 @@ const navItems = [
 
 export function Sidebar() {
   const pathname = usePathname();
-  const { user, clearAuth } = useAuthStore();
+  const router = useRouter();
+  const { user, refreshToken, clearAuth } = useAuthStore();
+
+  const handleSignOut = async () => {
+    try {
+      const token =
+        refreshToken ||
+        (typeof window !== "undefined" ? localStorage.getItem("refresh_token") : null);
+      if (token) {
+        await api.post("/api/v1/auth/logout", { refresh_token: token });
+      }
+    } catch {
+      // Local sign-out still proceeds if the API session is already gone.
+    }
+    clearAuth();
+    router.push("/login");
+  };
 
   return (
     <aside className="flex h-screen w-64 shrink-0 flex-col bg-[#0a0a0a]">
@@ -63,7 +80,7 @@ export function Sidebar() {
       <div className="border-t border-[#2a2a2a] p-4">
         <p className="truncate text-sm text-white">{user?.name || user?.email}</p>
         <button
-          onClick={clearAuth}
+          onClick={handleSignOut}
           className="mt-2 flex items-center gap-2 text-sm text-[#888888] transition-colors hover:text-white"
         >
           <LogOut className="h-4 w-4" />

@@ -132,7 +132,7 @@ async def export_subtitle(
 
     storage = get_storage()
     key = storage.compose_key("subtitles", subtitle_id, f"export.{data.format.lower()}")
-    storage.upload_bytes(key, content.encode("utf-8"), f"text/plain")
+    storage.upload_bytes(key, content.encode("utf-8"), "text/plain")
 
-    url = storage.generate_download_url(key)
+    url = storage.generate_download_url(key, "text/plain")
     return {"format": data.format, "download_url": url, "key": key}

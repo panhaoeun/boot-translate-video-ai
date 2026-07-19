@@ -23,6 +23,7 @@ class VoiceResponse(BaseModel):
     prompt: str | None
     language: str | None
     is_public: bool
+    metadata: Any | None = None
 
 
 class CreateVoiceRequest(BaseModel):
@@ -38,6 +39,7 @@ class VoiceDesignRequest(BaseModel):
 class TTSPreviewRequest(BaseModel):
     text: str = Field(min_length=1, max_length=1000)
     lang: str = "en"
+    emotion: str | None = Field(default=None, max_length=64)
 
 
 @router.get("", response_model=list[VoiceResponse])
@@ -149,20 +151,38 @@ async def preview_tts(
         storage = get_storage()
         reference_audio = storage.download_bytes(voice.sampleKey)
 
+    meta = voice.metadata if isinstance(voice.metadata, dict) else {}
+    persona = str(meta.get("persona") or "").strip().lower()
+    emotion = data.emotion or (str(meta.get("emotion")).strip() if meta.get("emotion") else None)
+    # Prefer seeded natural-language Voice Design prompt (OpenBMB VoxCPM2).
+    voice_prompt = (voice.prompt or voice.description or "").strip() or None
+    # Map persona → adapter voice_id aliases used by ai-voxcpm PERSONA_PROMPTS.
+    design_voice_id = f"emotional-{persona}" if persona in {"girl", "boy", "children"} else (
+        persona or voice_id
+    )
+
     result = await adapter.text_to_speech(
         data.text,
-        voice_id,
+        design_voice_id,
         data.lang,
         reference_audio=reference_audio,
         reference_text=reference_text,
+        emotion=emotion,
+        voice_prompt=voice_prompt,
     )
 
     storage = get_storage()
     key = storage.compose_key("voices", voice_id, "preview.wav")
-    storage.upload_bytes(key, result.data, result.mime_type)
-    url = storage.generate_download_url(key)
+    uploaded = storage.upload_bytes(key, result.data, result.mime_type)
+    url = uploaded.get("secure_url") or storage.generate_download_url(key, result.mime_type)
 
-    return {"download_url": url, "duration": result.duration}
+    status = await adapter.get_status()
+    return {
+        "download_url": url,
+        "duration": result.duration,
+        "adapter": status.get("adapter", settings.voxcpm_adapter),
+        "message": status.get("message"),
+    }
 
 
 def _voice_response(voice: Any) -> VoiceResponse:
@@ -174,4 +194,5 @@ def _voice_response(voice: Any) -> VoiceResponse:
         prompt=voice.prompt,
         language=voice.language,
         is_public=voice.isPublic,
+        metadata=voice.metadata,
     )

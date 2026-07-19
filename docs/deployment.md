@@ -15,7 +15,7 @@ See [env.md](env.md) for full list. Critical production vars:
 - `JWT_SECRET` — strong random string
 - `DATABASE_URL` — production PostgreSQL connection
 - `REDIS_URL` — production Redis
-- `CLOUDINARY_*` — Cloudinary API credentials (cloud name, API key, API secret)
+- `CLOUDINARY_URL` or `CLOUDINARY_*` — Cloudinary API credentials (URL form preferred: `cloudinary://key:secret@cloud_name`)
 - `CORS_ORIGINS` — production frontend URL
 
 ## Kubernetes (Phase 5)

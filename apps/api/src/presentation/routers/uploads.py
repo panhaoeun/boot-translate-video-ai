@@ -1,12 +1,14 @@
 """Chunked upload routes."""
 
 import math
+import re
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
+from urllib.parse import parse_qs, unquote, urlparse, urlunparse
 
 from fastapi import APIRouter, Depends, UploadFile
 from prisma import Prisma
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from src.core.deps import CurrentUser, get_db
 from src.core.exceptions import AppError, NotFoundError
@@ -17,6 +19,9 @@ from src.infrastructure.storage import get_storage
 router = APIRouter(tags=["Upload"])
 
 CHUNK_SIZE = 5 * 1024 * 1024  # 5MB
+
+YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "www.youtu.be"}
+TRACKING_QUERY_KEYS = {"si", "feature", "pp", "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"}
 
 
 class InitUploadRequest(BaseModel):
@@ -43,11 +48,22 @@ class ImportUrlRequest(BaseModel):
     url: str = Field(min_length=1)
     title: str | None = None
 
+    @field_validator("url")
+    @classmethod
+    def validate_http_url(cls, value: str) -> str:
+        parsed = urlparse(value.strip())
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise ValueError("URL must start with http:// or https://")
+        return value.strip()
+
 
 class ImportUrlResponse(BaseModel):
     video_id: str
     job_id: str
     status: str
+    platform: str
+    title: str
+    source_url: str
 
 
 @router.post("/projects/{project_id}/uploads/init", response_model=InitUploadResponse)
@@ -147,19 +163,20 @@ async def import_url(
     if not project:
         raise NotFoundError("Project")
 
-    platform = _detect_platform(data.url)
-    title = data.title or _title_from_url(data.url)
+    source_url = _normalize_import_url(data.url)
+    platform = _detect_platform(source_url)
+    title = (data.title or "").strip() or _title_from_url(source_url)
     video = await db.video.create(
         data={
             "projectId": project_id,
             "title": title,
             "status": "PROCESSING",
-            "sourceUrl": data.url,
+            "sourceUrl": source_url,
             "sourcePlatform": platform,
         }
     )
 
-    job_input = {"url": data.url, "platform": platform, "title": title}
+    job_input = {"url": source_url, "platform": platform, "title": title}
     job = await create_job(
         db,
         project_id=project_id,
@@ -192,7 +209,14 @@ async def import_url(
         "platform": platform,
     })
 
-    return ImportUrlResponse(video_id=video.id, job_id=job.id, status="queued")
+    return ImportUrlResponse(
+        video_id=video.id,
+        job_id=job.id,
+        status="queued",
+        platform=platform,
+        title=title,
+        source_url=source_url,
+    )
 
 
 async def _finalize_upload(db: Prisma, session: Any, storage: Any) -> None:
@@ -253,32 +277,79 @@ async def _finalize_upload(db: Prisma, session: Any, storage: Any) -> None:
     })
 
 
+def _normalize_import_url(url: str) -> str:
+    """Canonicalize share links (youtu.be, tracking params) for reliable downloads."""
+    parsed = urlparse(url.strip())
+    host = (parsed.hostname or "").lower()
+
+    if host in YOUTUBE_HOSTS:
+        video_id = _youtube_video_id(parsed)
+        if video_id:
+            return f"https://www.youtube.com/watch?v={video_id}"
+
+    query = parse_qs(parsed.query, keep_blank_values=False)
+    cleaned = {k: v for k, v in query.items() if k.lower() not in TRACKING_QUERY_KEYS}
+    flat = "&".join(f"{k}={v[0]}" for k, v in cleaned.items() if v)
+    return urlunparse((parsed.scheme, parsed.netloc, parsed.path, "", flat, ""))
+
+
+def _youtube_video_id(parsed) -> str | None:
+    host = (parsed.hostname or "").lower()
+    path = parsed.path or ""
+    query = parse_qs(parsed.query)
+
+    if host in {"youtu.be", "www.youtu.be"}:
+        candidate = path.strip("/").split("/")[0]
+        return candidate if _is_youtube_id(candidate) else None
+
+    if "v" in query and query["v"] and _is_youtube_id(query["v"][0]):
+        return query["v"][0]
+
+    shorts = re.match(r"^/(?:shorts|embed|live)/([A-Za-z0-9_-]{6,})", path)
+    if shorts:
+        return shorts.group(1)
+    return None
+
+
+def _is_youtube_id(value: str) -> bool:
+    return bool(re.fullmatch(r"[A-Za-z0-9_-]{6,}", value or ""))
+
+
 def _detect_platform(url: str) -> str:
-    url_lower = url.lower()
-    platforms = {
-        "youtube.com": "youtube",
-        "youtu.be": "youtube",
-        "tiktok.com": "tiktok",
-        "facebook.com": "facebook",
-        "instagram.com": "instagram",
-        "vimeo.com": "vimeo",
-        "twitch.tv": "twitch",
-        "twitter.com": "x",
-        "x.com": "x",
-    }
-    for pattern, name in platforms.items():
-        if pattern in url_lower:
-            return name
-    if url_lower.endswith((".mp4", ".webm", ".mov")):
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    path = (parsed.path or "").lower()
+    full = url.lower()
+
+    if host in YOUTUBE_HOSTS or "youtube.com" in host:
+        return "youtube"
+    if "tiktok.com" in host:
+        return "tiktok"
+    if "facebook.com" in host or "fb.watch" in host:
+        return "facebook"
+    if "instagram.com" in host:
+        return "instagram"
+    if "vimeo.com" in host:
+        return "vimeo"
+    if "twitch.tv" in host:
+        return "twitch"
+    if host in {"x.com", "www.x.com", "twitter.com", "www.twitter.com"}:
+        return "x"
+    if path.endswith((".mp4", ".webm", ".mov")) or full.split("?", 1)[0].endswith((".mp4", ".webm", ".mov")):
         return "direct"
-    if ".m3u8" in url_lower:
+    if ".m3u8" in full:
         return "hls"
     return "unknown"
 
 
 def _title_from_url(url: str) -> str:
-    from urllib.parse import unquote, urlparse
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
 
-    path = urlparse(url).path
-    name = path.rsplit("/", 1)[-1] or "Imported Video"
-    return unquote(name).rsplit(".", 1)[0] or "Imported Video"
+    if host in YOUTUBE_HOSTS or "youtube.com" in host:
+        video_id = _youtube_video_id(parsed)
+        if video_id:
+            return f"YouTube {video_id}"
+
+    name = unquote((parsed.path or "").rsplit("/", 1)[-1]) or "Imported Video"
+    return name.rsplit(".", 1)[0] or "Imported Video"

@@ -1,0 +1,4 @@
+node_modules
+
+/apps/ai-voxcpm/pretrained_models/*
+/apps/ai-voxcpm/.venv/*

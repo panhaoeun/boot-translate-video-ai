@@ -58,15 +58,22 @@ async def refresh_tokens(db: Prisma, refresh_token: str) -> TokenResponse:
     if not session:
         raise UnauthorizedError("Invalid refresh token")
 
-    if session.expiresAt.replace(tzinfo=UTC) < datetime.now(UTC):
-        await db.session.delete(where={"id": session.id})
+    expires_at = session.expiresAt
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=UTC)
+    else:
+        expires_at = expires_at.astimezone(UTC)
+
+    if expires_at < datetime.now(UTC):
+        await db.session.delete_many(where={"id": session.id})
         raise UnauthorizedError("Refresh token expired")
 
     user = await db.user.find_unique(where={"id": session.userId})
     if not user or not user.isActive:
         raise UnauthorizedError("User not found")
 
-    await db.session.delete(where={"id": session.id})
+    # Rotate refresh token; ignore if another request already deleted this session.
+    await db.session.delete_many(where={"id": session.id})
     return await _create_session(db, user)
 
 
